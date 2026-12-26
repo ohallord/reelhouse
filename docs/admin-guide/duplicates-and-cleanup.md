@@ -1,11 +1,11 @@
 ---
-title: Duplicates and cleanup
+title: Duplicate ranking and cleanup wizard reference
 description: Rank duplicate media files by quality score, preview Delete-Worse, run the playback-based cleanup wizard, and re-download empty files with Cinebarn.
 ---
 
 # Duplicates and cleanup
 
-Nothing here deletes without an admin action.
+Nothing here deletes without an admin action. For step-by-step instructions, see [find and remove duplicate movies](find-duplicate-movies.md) and [free up disk space](free-up-disk-space.md).
 
 ## Duplicates
 

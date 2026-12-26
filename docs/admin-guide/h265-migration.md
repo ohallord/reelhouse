@@ -1,9 +1,9 @@
 ---
-title: H.265 migration
+title: Convert a Plex or Jellyfin library to H.265 (HEVC) to save space
 description: Convert H.264 and XviD files to HEVC with a GPU worker. Dry-run savings report, pilot, full run, verification, kept originals and playback awareness.
 ---
 
-# H.265 migration
+# Convert your library to H.265 (HEVC)
 
 The migration re-encodes H.264 and XviD files to HEVC to reclaim space, using NVIDIA NVENC by default (Intel QSV and VAAPI are supported but not tested on real hardware). It runs as a separate host worker, `media-manager-transcoder.service`, that talks to the portal over HTTP and never opens the database.
 

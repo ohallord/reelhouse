@@ -1,5 +1,5 @@
 ---
-title: Cinebarn compared with Seerr, Tautulli, Maintainerr and the Sonarr and Radarr interfaces
+title: Overseerr, Jellyseerr and Maintainerr alternatives compared with Cinebarn
 description: A factual comparison of Cinebarn with Seerr (Overseerr and Jellyseerr), Tautulli, Maintainerr, Sonarr, Radarr, Jellyfin and Plex. What each does, and when to pick another tool.
 ---
 

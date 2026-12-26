@@ -92,7 +92,7 @@ class TestAddEndpointsWriteRequestRow(_Base):
         rows = asyncio.run(self._requests())
         self.assertEqual(len(rows), 1)
         r = rows[0]
-        self.assertEqual((r.media_type, r.tmdb_id, r.title, r.status), ("movie", 123, "Example Movie", "approved"))
+        self.assertEqual((r.media_type, r.tmdb_id, r.title, r.status), ("movie", 123, "Looked Up", "approved"))
         self.assertEqual(r.user_id, asyncio.run(self._user()).id)
         self.assertEqual(asyncio.run(self._log_count()), 1)  # rollback safety: log event still written
 
@@ -130,6 +130,7 @@ class TestAddEndpointsWriteRequestRow(_Base):
     @patch("media_manager.web.api.integrations.SonarrClient")
     def test_add_series_creates_tv_row_keyed_on_tvdb(self, sonarr):
         inst = sonarr.return_value
+        inst.lookup_series_by_tvdb_id = AsyncMock(return_value={"title": "Show", "tvdbId": 77})
         inst.get_profiles = AsyncMock(return_value=[{"id": 3, "name": "HD"}])
         inst.get_root_folders = AsyncMock(return_value=[{"id": 1, "path": "/tv/"}])
         inst.get_language_profiles = AsyncMock(return_value=[])
@@ -164,7 +165,7 @@ class TestAddEndpointsWriteRequestRow(_Base):
     @patch("media_manager.web.api.integrations.RadarrClient")
     def test_row_write_failure_does_not_break_the_add(self, radarr):
         """A real unique-key violation inside the savepoint must not break the add or lose the log event."""
-        self._mock_radarr(radarr)
+        self._mock_radarr(radarr, tmdb=1)
         client = self._login()
         uid = asyncio.run(self._user()).id
 

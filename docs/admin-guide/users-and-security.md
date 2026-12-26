@@ -7,9 +7,9 @@ description: Manage Cinebarn accounts and 2FA, understand the fail-closed bootst
 
 ## Accounts
 
-**Admin → Users** creates accounts, shows last-login times, forces a password reset, and disables accounts. Roles are admin and user. Admin actions need the admin role.
+**Admin → Users** creates accounts, shows last-login times, forces a password reset, and deletes accounts. Roles are admin and user. Admin actions need the admin role.
 
-Sign-in supports passwords with 2FA, and optionally Plex, Jellyfin, Emby or an OpenID Connect provider. After an admin changes a password, that user must set a new one. Changing a password signs out every other session. Disabled accounts cannot sign in.
+Sign-in supports passwords with 2FA, and optionally Plex, Jellyfin, Emby or an OpenID Connect provider. After an admin changes a password, that user must set a new one. Changing a password signs out every other session.
 
 **Authenticator app.** Anyone can turn on an authenticator app (Google Authenticator, 1Password, Aegis and similar) under Account > Security: scan the QR code, confirm with one code, and save the 10 single-use recovery codes. From then on sign-in asks for the app code instead of an emailed code. Turning it off needs the password and a code. If someone loses their phone and recovery codes, open their entry in Users and choose **Reset authenticator app** (it is logged). Under Account > Security an admin can also switch on **Require an authenticator app for admin accounts**; it is off by default, so set up your own first. When it is on, an admin without an authenticator app is blocked from admin pages by the server (403 `totp_enrol_required`) until they enrol. Enabling an authenticator app signs out the user's other sessions. Keep `JWT_SECRET` constant: if it is rotated or lost, every authenticator user is locked out until you run `python3 main.py totp-reset <username> --yes` on the host (dry run without `--yes`).
 

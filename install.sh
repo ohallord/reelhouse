@@ -66,7 +66,7 @@ WorkingDirectory=${PROJECT_DIR}
 ExecStart=${PYTHON_BIN} main.py watch
 Environment=WATCHER_HEARTBEAT_URL=http://127.0.0.1:18088/api/v1/watcher/heartbeat
 EnvironmentFile=${ENV_FILE}
-Environment=WATCHER_HEARTBEAT_TLS_VERIFY=false
+Environment=WATCHER_HEARTBEAT_TLS_VERIFY=true
 ${DB_PATH_LINE}
 Restart=always
 RestartSec=10

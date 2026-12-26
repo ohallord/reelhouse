@@ -9,7 +9,7 @@ description: Browse the Cinebarn library, filter by resolution, sort by quality 
 
 The Library lists every movie and TV file found by the last scan. Each card shows the poster, the resolution and the title. The scan reads resolution, video and audio codecs, HDR format, channels, bitrate and size with ffprobe.
 
-On a phone the Library is a two-column poster grid. One **Filter** chip opens a bottom sheet with resolution, sort order (title, recently added, largest, best quality) and the scoring guide. The chip names what is active, for example "Filter · 4K". A thin A–Z index runs down the right edge and you can tap or drag it.
+On a phone the Library is a two-column poster grid. One **Filter** chip opens a bottom sheet with resolution, sort order (title, recently added, largest, best quality) and the scoring guide. The chip names what is active, for example "Filter · 4K". A **Jump to letter** control replaces the A–Z strip.
 
 Tap a card for the detail view. It shows file details, play counts from Plex, Emby or Jellyfin when your admin has connected them, cast, trailers and a "More Like This" row. For movies in a TMDb collection it lists the whole collection and how many you own, for example "you own 4 of 9".
 

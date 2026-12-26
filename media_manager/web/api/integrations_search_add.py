@@ -2,13 +2,15 @@
 import re
 import json
 import asyncio
+from datetime import datetime
 from typing import Optional, Dict, Any
 from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, delete, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from media_manager.database import get_async_db
-from media_manager.models import IntegrationConfig, User, MediaItem, MetadataCache, AppLogEvent
+from media_manager.models import IntegrationConfig, User, MediaItem, MetadataCache, AppLogEvent, Request
 from media_manager import permissions as perm
 from media_manager.web.api.auth import get_current_active_user, require_permission
 from media_manager.web.services import request_status, request_policy
@@ -459,6 +461,67 @@ async def _queue_pending(db: AsyncSession, user, media_type: str, title: str, pa
             "message": f"Request for \"{title}\" submitted. An admin needs to approve it before it is added."}
 
 
+async def _reserve_request(db: AsyncSession, user, media_type: str, title: str, tmdb_id=None, tvdb_id=None):
+    """
+    Commit the requests row before the add, so concurrent adds count each other against
+    the quota. Returns (row id, previous column values or None when the row is new), or
+    None when another request just inserted this title (it is already counted).
+    """
+    tmdb_id, tvdb_id = request_status._int_or_none(tmdb_id), request_status._int_or_none(tvdb_id)
+    key = request_status.dedupe_key(tmdb_id, tvdb_id, title)
+    # A no-op write first: it serializes this user's adds, and it opens the transaction that the
+    # savepoint below needs (pysqlite sends no BEGIN for SAVEPOINT, so releasing one would commit).
+    await db.execute(update(User).where(User.id == user.id).values(id=User.id))
+    row = (await db.execute(select(Request).where(
+        Request.user_id == user.id, Request.media_type == media_type, Request.dedupe_key == key))).scalar_one_or_none()
+    previous = None
+    if row is None:
+        row = Request(user_id=user.id, media_type=media_type, tmdb_id=tmdb_id, tvdb_id=tvdb_id,
+                      dedupe_key=key, title=title[:255], requested_at=datetime.utcnow(), status="approved")
+        try:
+            async with db.begin_nested():
+                db.add(row)
+        except IntegrityError:
+            return None
+    else:
+        previous = {"status": row.status, "requested_at": row.requested_at}
+        if row.status != "approving":  # an admin's approval is in flight: leave its claim alone
+            row.status, row.requested_at = "approved", datetime.utcnow()
+        await db.flush()
+    await request_policy.enforce_quota(db, user, media_type, inserted=True)  # 429 rolls back
+    await db.commit()
+    return row.id, previous
+
+
+async def _release_request(db: AsyncSession, hold) -> None:
+    row_id, previous = hold
+    await db.rollback()
+    if previous and previous["status"] == "approving":
+        return  # nothing was changed, and the approval may have finished since
+    if previous is None:
+        await db.execute(delete(Request).where(Request.id == row_id))
+    else:
+        await db.execute(update(Request).where(Request.id == row_id).values(**previous))
+    await db.commit()
+
+
+async def _reserved_add(db: AsyncSession, user, media_type: str, title: str, add,
+                        tmdb_id=None, tvdb_id=None, request_row_id: Optional[int] = None) -> Dict[str, Any]:
+    """Run `add` under a reservation. Approval replays already own a row."""
+    if request_row_id is not None or not getattr(user, "id", None):
+        return await add()
+    hold = await _reserve_request(db, user, media_type, title, tmdb_id=tmdb_id, tvdb_id=tvdb_id)
+    try:
+        res = await add()
+    except BaseException:
+        if hold:
+            await _release_request(db, hold)
+        raise
+    if hold and not _add_succeeded(res, "Radarr" if media_type == "movie" else "Sonarr"):
+        await _release_request(db, hold)
+    return res
+
+
 def _drop_staff_only_options(req, user) -> None:
     """Quality profile and search_now are request-staff choices; everyone else gets the defaults."""
     if not perm.has_permission(user, perm.MANAGE_REQUESTS):
@@ -478,25 +541,28 @@ async def add_media_to_arr(
     """
     _drop_staff_only_options(req, user)
     media_type = "movie" if req.type == "movie" else "tv"
-    if not await _gate_request(db, user, media_type):
-        service_name = "radarr" if media_type == "movie" else "sonarr"
-        result = await db.execute(select(IntegrationConfig).where(IntegrationConfig.service_name == service_name))
-        config = result.scalar_one_or_none()
-        if not config or not config.enabled:
-            raise HTTPException(status_code=400, detail=f"{service_name.capitalize()} is not configured.")
-        md = req.media_data or {}
-        client = _arr_client(service_name, config)
-        # Never trust the client's title/id pairing: re-derive the title from the server-side lookup.
-        if media_type == "movie":
-            ident = request_status._int_or_none(md.get("tmdbId"))
-            data = await client.lookup_movie_by_tmdb_id(ident) if ident else None
-        else:
-            ident = request_status._int_or_none(md.get("tvdbId"))
-            data = await client.lookup_series_by_tvdb_id(ident) if ident else None
-        if not ident:
-            raise HTTPException(status_code=400, detail="A TMDb (movie) or TVDb (show) id is required.")
-        if not data:
-            raise HTTPException(status_code=404, detail=f"Could not find this title via {service_name.capitalize()}'s lookup service.")
+    auto_approved = await _gate_request(db, user, media_type)
+    service_name = "radarr" if media_type == "movie" else "sonarr"
+    result = await db.execute(select(IntegrationConfig).where(IntegrationConfig.service_name == service_name))
+    config = result.scalar_one_or_none()
+    if not config or not config.enabled:
+        raise HTTPException(status_code=400, detail=f"{service_name.capitalize()} is not configured.")
+    md = req.media_data or {}
+    client = _arr_client(service_name, config)
+    # Never trust the client's title/id pairing: re-derive the title from the server-side lookup.
+    if media_type == "movie":
+        ident = request_status._int_or_none(md.get("tmdbId"))
+        data = await client.lookup_movie_by_tmdb_id(ident) if ident else None
+    else:
+        ident = request_status._int_or_none(md.get("tvdbId"))
+        data = await client.lookup_series_by_tvdb_id(ident) if ident else None
+    if not ident:
+        raise HTTPException(status_code=400, detail="A TMDb (movie) or TVDb (show) id is required.")
+    if not data:
+        raise HTTPException(status_code=404, detail=f"Could not find this title via {service_name.capitalize()}'s lookup service.")
+    title = str(data.get("title") or "Unknown")
+    ids = {"tmdb_id": ident} if media_type == "movie" else {"tvdb_id": ident}
+    if not auto_approved:
         qp, root, qp_name = await _validated_options(client, service_name, req.quality_profile_id, req.root_folder_path)
         payload = {
             "endpoint": "add", "type": req.type, "media_data": data, "quality_profile_id": qp,
@@ -505,12 +571,9 @@ async def add_media_to_arr(
             "display": {"root_folder_path": root, "quality_profile_id": qp, "quality_profile_name": qp_name,
                         "monitored": req.monitored, "search_now": req.search_now, "season_monitor": req.season_monitor},
         }
-        title = str(data.get("title") or "Unknown")
-        return await _queue_pending(
-            db, user, media_type, title, payload,
-            tmdb_id=ident if media_type == "movie" else None,
-            tvdb_id=ident if media_type == "tv" else None, year=data.get("year"))
-    return await _execute_add_media(req, user, db)
+        return await _queue_pending(db, user, media_type, title, payload, year=data.get("year"), **ids)
+    req.media_data = {**data, "title": title}
+    return await _reserved_add(db, user, media_type, title, lambda: _execute_add_media(req, user, db), **ids)
 
 
 async def _execute_add_media(req: AddMediaRequest, user, db: AsyncSession, request_row_id: Optional[int] = None):
@@ -705,10 +768,12 @@ async def _execute_add_movie_by_tmdb(req: AddByTmdbRequest, user, db: AsyncSessi
                                      request_row_id: Optional[int] = None):
     client, movie_data = await _lookup_movie(db, req.tmdb_id)
 
-    res = await _core._add_movie_via_radarr(
-        client, movie_data, req.monitored, req.search_now,
-        quality_profile_id=req.quality_profile_id
-    )
+    res = await _reserved_add(
+        db, user, "movie", str(movie_data.get("title") or "Unknown Movie"),
+        lambda: _core._add_movie_via_radarr(
+            client, movie_data, req.monitored, req.search_now,
+            quality_profile_id=req.quality_profile_id),
+        tmdb_id=req.tmdb_id, request_row_id=request_row_id)
     if res.get("success") or "already in Radarr" in res.get("message", ""):
         title = movie_data.get("title", "Unknown Movie")
         tmdb_id = req.tmdb_id
@@ -797,11 +862,13 @@ async def _execute_add_tv_by_tmdb(req: AddTvByTmdbRequest, user, db: AsyncSessio
                                   request_row_id: Optional[int] = None):
     sonarr_client, series_data, tvdb_id = await _lookup_series(db, req.tmdb_id)
 
-    res = await _add_series_via_sonarr(
-        sonarr_client, series_data, req.monitored, req.search_now,
-        quality_profile_id=req.quality_profile_id,
-        season_monitor=req.season_monitor
-    )
+    res = await _reserved_add(
+        db, user, "tv", str(series_data.get("title") or "Unknown Show"),
+        lambda: _add_series_via_sonarr(
+            sonarr_client, series_data, req.monitored, req.search_now,
+            quality_profile_id=req.quality_profile_id,
+            season_monitor=req.season_monitor),
+        tvdb_id=tvdb_id, request_row_id=request_row_id)
     if res.get("success") or "already in Sonarr" in res.get("message", ""):
         title = series_data.get("title", "Unknown Show")
         username = getattr(user, "username", None) or (user.get("username") if isinstance(user, dict) else "Unknown")

@@ -1,0 +1,2 @@
+# Accepted advisories: <id> <expires YYYY-MM-DD> <reason>
+# An entry stops applying after its date, so it is reviewed again.

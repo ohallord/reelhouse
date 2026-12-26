@@ -26,7 +26,7 @@ The page shows total space saved and how much is actually freed once kept origin
 
 ## Set up the worker
 
-The full steps are in [Installation](../INSTALL.md#h265-transcode-worker-host-gpu). In short: set the same `TRANSCODE_WORKER_TOKEN` on the web app and the worker, write the worker's env file, and run `sudo bash scripts/install_transcoder.sh`. The host ffmpeg needs `hevc_nvenc`:
+The full steps are in [Installation](../INSTALL.md#h265-transcode-worker-host-gpu). In short: set the same `TRANSCODE_WORKER_TOKEN` on the web app and the worker, write the worker's env file, and run `sudo bash scripts/install_transcoder.sh "$PWD"`. On NVIDIA hosts the ffmpeg needs `hevc_nvenc`:
 
 ```bash
 ffmpeg -hide_banner -encoders | grep nvenc

@@ -1,5 +1,6 @@
 import unittest
 import asyncio
+import time
 from fastapi.testclient import TestClient
 from sqlalchemy import select, delete
 
@@ -7,6 +8,7 @@ from media_manager.web.app import app
 from media_manager.database import AsyncSessionLocal
 from media_manager.models import User
 from media_manager.web.api.auth import get_current_active_user, get_admin_user
+from media_manager.web.services.auth import create_access_token
 
 class TestApiAdminUsers(unittest.TestCase):
     @classmethod
@@ -107,7 +109,12 @@ class TestApiAdminUsers(unittest.TestCase):
                 self.assertEqual(u.role, "admin")
         self.loop.run_until_complete(verify())
 
+    def _sign_in_now(self):
+        # No password on this account, so contact changes need a recent sign-in.
+        self.client.cookies.set("access_token", create_access_token({"sub": "test-regular-id", "iat": int(time.time())}))
+
     def test_edit_user_as_themselves(self):
+        self._sign_in_now()
         # Regular user edits their own details
         app.dependency_overrides[get_current_active_user] = lambda: self.regular_user
         payload = {
@@ -131,6 +138,7 @@ class TestApiAdminUsers(unittest.TestCase):
         self.loop.run_until_complete(verify())
 
     def _self_edit(self, **overrides):
+        self._sign_in_now()
         app.dependency_overrides[get_current_active_user] = lambda: self.regular_user
         payload = {
             "first_name": "Regular", "last_name": "Test",

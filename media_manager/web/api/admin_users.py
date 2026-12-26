@@ -1,7 +1,8 @@
 import logging
 import re
+import time
 from typing import List, Literal, Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,8 +11,8 @@ from media_manager.database import get_async_db
 from media_manager.models import RecoveryCode, User
 from media_manager import permissions as perm
 from media_manager.web.api.auth import (
-    check_current_password, enforce_admin_totp_policy, get_admin_user, get_current_active_user,
-    revoke_sessions,
+    FRESH_SESSION_SECONDS, check_current_password, enforce_admin_totp_policy, get_admin_user,
+    get_current_active_user, revoke_sessions, signed_in_at,
 )
 from media_manager.web.services import media_signin as media_signin_service, oidc_signin as oidc_signin_service, plex_signin as plex_signin_service, request_policy, totp
 from media_manager.web.services.auth import MIN_PASSWORD_LENGTH, hash_password
@@ -56,6 +57,12 @@ class UpdateUserRequest(BaseModel):
     role: Optional[str] = None
     two_factor_method: Optional[str] = "none"
     current_password: Optional[str] = None  # required to change your own email, phone or 2FA method
+
+def _require_fresh_session(request: Request) -> None:
+    """External sign-in users have no password to step up with: require a recent sign-in."""
+    if time.time() - signed_in_at(request) > FRESH_SESSION_SECONDS:
+        raise HTTPException(status_code=403, detail="sign in again to change this")
+
 
 def _require_password_length(password: Optional[str]) -> None:
     if not password or len(password.strip()) < MIN_PASSWORD_LENGTH:
@@ -187,6 +194,7 @@ async def update_user_role(
 async def admin_reset_user_password(
     user_id: str,
     req: ResetUserPasswordRequest,
+    request: Request,
     admin: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_async_db)
 ):
@@ -202,6 +210,8 @@ async def admin_reset_user_password(
 
     if user.id == admin.id and user.password_hash:
         await check_current_password(db, user, req.current_password)
+    elif user.id == admin.id:
+        _require_fresh_session(request)
 
     user.password_hash = hash_password(req.new_password.strip())
     user.must_change_password = True
@@ -467,6 +477,7 @@ async def update_user_permissions(
 async def update_user(
     user_id: str,
     req: UpdateUserRequest,
+    request: Request,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_async_db)
 ):
@@ -509,6 +520,8 @@ async def update_user(
             raise HTTPException(status_code=400,
                                 detail="Enter your current password to change your email, phone or 2FA method.")
         await check_current_password(db, user, req.current_password)
+    elif current_user.id == user.id and contact_changed and not user.password_hash:
+        _require_fresh_session(request)
 
     user.first_name = req.first_name.strip()
     user.last_name = req.last_name.strip()

@@ -137,6 +137,7 @@ class TestApiIntegrationsAdd(unittest.TestCase):
     @patch("media_manager.web.api.integrations.RadarrClient")
     def test_add_movie_without_directory_uses_radarr_defaults(self, mock_radarr_cls):
         client_instance = mock_radarr_cls.return_value
+        client_instance.lookup_movie_by_tmdb_id = AsyncMock(return_value={"title": "Looked Up", "tmdbId": 123})
         client_instance.get_profiles = AsyncMock(return_value=[{"id": 7, "name": "HD-1080p"}])
         client_instance.get_root_folders = AsyncMock(return_value=[{"id": 1, "path": "/media/Movies/"}])
         client_instance.add_movie = AsyncMock(return_value={"success": True, "data": {}})
@@ -163,6 +164,7 @@ class TestApiIntegrationsAdd(unittest.TestCase):
     @patch("media_manager.web.api.integrations.SonarrClient")
     def test_add_series_without_directory_uses_sonarr_defaults(self, mock_sonarr_cls):
         client_instance = mock_sonarr_cls.return_value
+        client_instance.lookup_series_by_tvdb_id = AsyncMock(return_value={"title": "Looked Up", "tvdbId": 456})
         client_instance.get_profiles = AsyncMock(return_value=[{"id": 3, "name": "HD-720p"}])
         client_instance.get_root_folders = AsyncMock(return_value=[{"id": 1, "path": "/media/TvShows/"}])
         client_instance.add_series = AsyncMock(return_value={"success": True, "data": {}})
@@ -187,6 +189,7 @@ class TestApiIntegrationsAdd(unittest.TestCase):
     @patch("media_manager.web.api.integrations.RadarrClient")
     def test_add_movie_respects_explicit_overrides(self, mock_radarr_cls):
         client_instance = mock_radarr_cls.return_value
+        client_instance.lookup_movie_by_tmdb_id = AsyncMock(return_value={"title": "Looked Up", "tmdbId": 123})
         client_instance.get_profiles = AsyncMock(return_value=[{"id": 7, "name": "HD-1080p"}])
         client_instance.get_root_folders = AsyncMock(return_value=[
             {"id": 1, "path": "/media/Movies/"}, {"id": 2, "path": "/mnt/OtherMovies/"},
@@ -215,6 +218,7 @@ class TestApiIntegrationsAdd(unittest.TestCase):
     @patch("media_manager.web.api.integrations.RadarrClient")
     def test_add_movie_fails_clearly_when_radarr_has_no_root_folder(self, mock_radarr_cls):
         client_instance = mock_radarr_cls.return_value
+        client_instance.lookup_movie_by_tmdb_id = AsyncMock(return_value={"title": "Looked Up", "tmdbId": 123})
         client_instance.get_profiles = AsyncMock(return_value=[{"id": 1, "name": "Any"}])
         client_instance.get_root_folders = AsyncMock(return_value=[])
 

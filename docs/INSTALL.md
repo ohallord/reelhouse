@@ -1,3 +1,7 @@
+---
+description: Install Cinebarn with Docker, Helm on Kubernetes, or systemd, including the file watcher and the GPU H.265 transcode worker.
+---
+
 # Installation Guide
 
 This covers every way to run Cinebarn: a quick local/bare-metal setup,
@@ -110,7 +114,7 @@ rest runs on defaults: SQLite database, no external integrations configured.
 | `LOG_RETENTION_DRY_RUN` | `true` | While `true` the sweep only logs how many rows it would delete. Set `false` to delete |
 | `WATCHER_HEARTBEAT_URL` | `http://127.0.0.1:18088/api/v1/watcher/heartbeat` | Watcher only: where the heartbeat is sent (comma-separated for several). 18088 is a Kubernetes NodePort; for a portal on the default port use 8088 |
 | `WATCHER_HEARTBEAT_HTTP` | `1` | Watcher only: `0` turns the HTTP heartbeat off |
-| `WATCHER_HEARTBEAT_TLS_VERIFY` | `false` | Watcher only: `true` verifies the portal's certificate when the URL is https |
+| `WATCHER_HEARTBEAT_TLS_VERIFY` | `true` | Watcher only: verifies the portal's certificate when the URL is https; `false` turns it off (self-signed) |
 | `UID` / `GID` | `1000` / `1000` | Watcher only: owner given to files the mover places in the library |
 | `MM_DISABLED_FEATURES` | empty | Comma-separated optional modules to force off (`transcode,cleanup,playback,downloads`) |
 | `INITIAL_ADMIN_USER` | `admin` | Bootstrap admin username (created on first login attempt if no users exist) |
@@ -164,7 +168,7 @@ to the portal running in Kubernetes) so Admin/Logs can show liveness. Override w
 otherwise takes `WATCHER_HEARTBEAT_TOKEN` from your shell or generates one. Give the
 web app the same value (Helm: `secrets.WATCHER_HEARTBEAT_TOKEN`). Manage it with the
 usual `sudo systemctl {start,stop,status} media-manager-watcher` /
-`sudo journalctl -u media-manager-watcher -f`. Remove it with `./uninstall.sh`.
+`tail -f media_manager.log`. Remove it with `./uninstall.sh`.
 
 ### Watcher settings
 
@@ -376,7 +380,10 @@ step needed.
 ## Uninstalling
 
 ```bash
-./uninstall.sh   # removes the watcher systemd service, if installed
+./uninstall.sh   # removes the watcher and H.265 worker services, if installed
+# The web portal unit from setup.sh is removed by hand:
+sudo systemctl disable --now media-manager-web
+sudo rm /etc/systemd/system/media-manager-web.service
 ```
 Then just delete the directory / stop and remove the container / `helm
 uninstall media-manager` as appropriate. Your database (`media.db` or your
@@ -390,7 +397,7 @@ For watcher issues (files not moving, permission errors), check
 
 For anything else, check the logs:
 - Bare metal watcher: `media_manager.log` in the project root, or
-  `journalctl -u media-manager-watcher -f` if installed as a service
+  `tail -f media_manager.log` if installed as a service
 - Web portal: stdout, or wherever your process manager/container captures it
 - The in-app **Logs** view (admin only) streams live structured log events
 
@@ -416,9 +423,10 @@ from, and reports back to, the web app over `/api/v1/transcode/worker/*`.
    # optional: TRANSCODE_ENCODER=auto|nvenc|qsv|vaapi|software (default auto), TRANSCODE_VAAPI_DEVICE=/dev/dri/renderD128, TRANSCODE_SOFTWARE_THREADS=<n>,
    #           TRANSCODE_SAMPLE_CHECK=0, TRANSCODE_WORKER_ID=<name>
    ```
-3. **Install the unit:** `sudo bash scripts/install_transcoder.sh`. It seeds the
-   dedicated worker checkout `~/media-manager-worker` (CI keeps it in sync on
-   every deploy) and starts the service.
+3. **Install the unit:** `sudo bash scripts/install_transcoder.sh "$PWD"`. It runs the
+   worker from your clone, so `git pull` and a service restart update it. Without
+   the argument it copies the code once to `~/media-manager-worker`, which
+   `git pull` does not update.
 4. **Check it:** `journalctl -u media-manager-transcoder -f` should show it
    heartbeating; the H.265 Migration page shows the worker as online. Nothing
    converts until an admin picks a mode (Pilot / Full) and presses Start.

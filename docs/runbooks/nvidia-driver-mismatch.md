@@ -1,3 +1,7 @@
+---
+description: Fix an NVIDIA driver/library version mismatch that stalls H.265 transcoding and Plex or Jellyfin hardware encoding.
+---
+
 # NVIDIA driver/library mismatch (H.265 migration stalls)
 
 **Symptom:** the migration makes no progress. The transcoder journal shows

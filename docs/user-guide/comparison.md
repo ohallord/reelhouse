@@ -62,4 +62,4 @@ Where Cinebarn differs: it works across servers. If you run Plex and Jellyfin si
 
 - It does not download anything. Radarr, Sonarr and your download client do that.
 - It does not stream media or replace a media server.
-- H.265 conversion needs a GPU. NVIDIA is the tested path; Intel QSV and VAAPI have not been tested on real hardware.
+- H.265 conversion needs a GPU unless you choose software x265, which is very slow. NVIDIA is the tested path; Intel QSV and VAAPI have not been tested on real hardware.

@@ -1,3 +1,7 @@
+---
+description: Every Cinebarn feature: library scan, duplicate ranking, requests with approval, verified file mover, cleanup wizard, H.265 migration and sign-in options.
+---
+
 # Features
 
 The full feature list. The [home page](index.md) covers the main ones.

@@ -1,0 +1,32 @@
+name: Release
+
+# Creates a GitHub release when a "release: vX.Y.Z" pull request is merged.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # Passed through the environment so it is never run as shell text.
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          version="$(printf '%s\n' "$MESSAGE" | sed -nE 's/^release: (v[0-9]+\.[0-9]+\.[0-9]+)( \(#[0-9]+\))?\r?$/\1/p' | head -n 1)"
+          if [ -z "$version" ]; then
+              echo "Not a release commit; nothing to do."
+          elif gh release view "$version" >/dev/null 2>&1; then
+              echo "$version already exists."
+          else
+              gh release create "$version" --target "$GITHUB_SHA" --title "Cinebarn $version" \
+                  --notes "See [CHANGELOG.md](https://github.com/$GH_REPO/blob/$version/CHANGELOG.md) for user-visible changes. Install guide: https://${GH_REPO%%/*}.github.io/${GH_REPO##*/}/getting-started/"
+          fi

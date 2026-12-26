@@ -5,7 +5,7 @@ description: Every Cinebarn environment variable, the SOURCE_DIRECTORIES format 
 
 # Configuration
 
-Cinebarn reads environment variables at start-up. `./setup.sh` writes a `.env` file from [`.env.example`](https://github.com/ohallord/cinebarn/blob/main/.env.example). The source of truth is `media_manager/config.py`.
+Cinebarn reads environment variables at start-up. `./setup.sh` writes a `.env` file with `JWT_SECRET`, `INITIAL_ADMIN_USER`, `INITIAL_ADMIN_PASSWORD` and `WEB_PORT`. Add other settings from [`.env.example`](https://github.com/ohallord/cinebarn/blob/main/.env.example). The source of truth is `media_manager/config.py`.
 
 Only `INITIAL_ADMIN_PASSWORD` is needed for a working local instance. Everything else has a default.
 

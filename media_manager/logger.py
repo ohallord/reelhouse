@@ -21,6 +21,17 @@ DB_LOG_QUEUE_SIZE = 10000
 DB_LOG_BATCH_SIZE = 200
 
 
+class SingleLineFormatter(logging.Formatter):
+    """Keeps user text in a message from starting a new, forged log line."""
+
+    def formatMessage(self, record):
+        return super().formatMessage(record).replace("\r", " ").replace("\n", " ")
+
+    def formatException(self, ei):
+        # Exception text can carry user input: prefix each line so none looks like a log entry.
+        return "\n".join(f"| {line}" for line in super().formatException(ei).splitlines())
+
+
 class PostgreSQLDBLogHandler(logging.Handler):
     """
     Custom Logging Handler that writes structured log records to table
@@ -125,7 +136,7 @@ def setup_logging(log_level=logging.INFO):
     if root_logger.handlers:
         return root_logger
 
-    formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
+    formatter = SingleLineFormatter('%(asctime)s - %(levelname)s - %(message)s')
 
     # Stream Handler (console / stdout)
     console_handler = logging.StreamHandler(sys.stdout)

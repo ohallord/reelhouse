@@ -1,4 +1,5 @@
 import os
+import time
 from datetime import datetime
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Response, Request, status
@@ -22,12 +23,27 @@ class LoginRequest(BaseModel):
     username: str
     password: str
 
-async def get_current_user_optional(request: Request, db: AsyncSession = Depends(get_async_db)) -> Optional[User]:
+def _request_token(request: Request) -> Optional[str]:
     token = request.cookies.get("access_token")
     if not token:
         auth_header = request.headers.get("Authorization")
         if auth_header and auth_header.startswith("Bearer "):
             token = auth_header.split(" ")[1]
+    return token
+
+
+FRESH_SESSION_SECONDS = 600
+
+
+def signed_in_at(request: Request) -> int:
+    """When this session's sign-in happened (0 when unknown)."""
+    token = _request_token(request)
+    payload = decode_access_token(token) if token else None
+    return int((payload or {}).get("iat") or 0)
+
+
+async def get_current_user_optional(request: Request, db: AsyncSession = Depends(get_async_db)) -> Optional[User]:
+    token = _request_token(request)
     if not token:
         return None
 
@@ -57,11 +73,13 @@ def cookie_secure(request: Request) -> bool:
     return request.url.scheme == "https" or proto == "https"
 
 
-def issue_session(user: User, request: Request, response: Response) -> str:
-    """Create the JWT for `user` and set it as the session cookie."""
+def issue_session(user: User, request: Request, response: Response, issued_at: Optional[int] = None) -> str:
+    """Create the JWT for `user` and set it as the session cookie. Pass `issued_at` when
+    re-issuing without a new sign-in, so the session does not count as fresh."""
     token = create_access_token({
         "sub": user.id, "username": user.username, "role": user.role,
         "tv": user.token_version or 0,
+        "iat": int(time.time()) if issued_at is None else issued_at,
     })
     response.set_cookie(
         key="access_token", value=token, httponly=True, samesite="lax",

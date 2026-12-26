@@ -1,3 +1,7 @@
+---
+description: How Cinebarn is built: FastAPI portal, SQLite or Postgres, file watcher, H.265 worker, integrations and data model.
+---
+
 # Cinebarn — System Architecture & Technical Design
 
 ## Branding and theme tokens
@@ -151,9 +155,13 @@ Email notification dispatch runs asynchronously inside the web portal using an a
 
 Both one-time codes (`web/api/auth.py`, state in `web/services/auth_challenges.py`) come from `secrets.randbelow`, are compared with `hmac.compare_digest`, expire after `CODE_TTL_SECONDS` (10 min), and the `temp_token` is dropped after `MAX_CODE_ATTEMPTS` (5) wrong guesses; at most `MAX_CODES_PER_WINDOW` (5) codes are issued per user per 10 min (2FA login returns 429, forgot-password quietly returns a decoy), so a 6-digit code cannot be brute-forced. `POST /auth/forgot-password` returns the same `{status, temp_token}` for unknown users and users with no email/phone (a decoy token that never verifies), so it is not a username oracle. Pending codes live in the database (`auth_challenges`, plus `auth_challenge_issues` for the issuance limit), so they survive a restart and a code issued by one replica verifies on another. The `temp_token` is stored only as its SHA-256 and the code only as `HMAC-SHA256(JWT_SECRET, flow:token-hash:code)`; every replica must therefore share `JWT_SECRET`. A guess spends one attempt with an atomic `UPDATE` before the comparison (a correct guess refunds it), so parallel guesses on several replicas cannot exceed the budget of 5, and `consume()` deletes the row so only one request can use a code. The issuance limit inserts first and counts second, so a race can only over-deny. Expired rows are purged at most once a minute per process (and forced from the log-retention leader tick), never per request.
 
+The sign-in card sends one `/login` or `/verify-2fa` request at a time (`auth.js`, `signingIn`). A doubled submit would issue a second emailed code while the page holds only one `temp_token`, so the code the user types can belong to the other one.
+
 Unknown usernames get a **decoy `temp_token`** with no database row: `8 hex issue time + 24 hex nonce + 16 hex HMAC tag`, the same shape and lifetime as a real one, and only the tag (keyed by `JWT_SECRET`) tells them apart. A decoy fails with the same "incorrect code" answer a real token gives for a wrong code, and a real token whose budget is spent also answers "incorrect code" (not "invalid"), so the answers cannot separate real from decoy. Verifying an unknown, forged or expired token is `SELECT`-only: no `UPDATE`, `DELETE` or commit. `POST /auth/forgot-password` never answers faster than `FORGOT_MIN_SECONDS` (0.3 s plus up to 50 ms jitter), which hides the extra database work of a known username. In front of forgot-password, verify-2fa and reset-password sit per-process sliding-window limiters (`web/services/rate_limit.py`: forgot 30 per IP and 10 per username per 10 min; verify 60 per IP and 10 per token per minute; 429 with `Retry-After`). They are per pod, sit above the shared database limits, and the IP is the direct peer address.
 
 Sessions: each JWT carries the user's `token_version` as `tv`. Every password change (self-service, reset, or admin reset) bumps `users.token_version`, so all older tokens stop working; the browser that changed its own password gets a fresh cookie. Disabled users (`is_active = false`) cannot log in and their tokens are ignored. The cookie is `HttpOnly`, `SameSite=Lax`, and `Secure` when the request arrived over HTTPS (`COOKIE_SECURE`, default `auto`). Logs (`/api/v1/logs/*`) and `POST /inventory/scan` are admin only. `/add` only accepts a `root_folder_path` that Radarr/Sonarr already lists.
+
+The JWT carries `iat`, the sign-in time (kept when TOTP enrolment re-issues the cookie). A user without a password can change their own email, phone or 2FA method only within 10 minutes of it (else 403 "sign in again to change this"). The `web/app.py` middleware refuses cross-site unsafe requests (`Sec-Fetch-Site`, else `Origin` against `Host`). `SingleLineFormatter` (`logger.py`) keeps user text from starting a new log line. `/artwork` returns `serve-local-art?ref=<encrypted path>` to non-admins (cached rows keep `path=` and are rewritten on output), and results looked up with a caller-supplied `tmdb_id`/`tvdb_id` are not cached under the title. `/metadata` caches a lookup that used a caller-supplied `tmdb_id`, `year` or `path` only when the found title matches the requested one.
 
 **Password limits.** `/login` allows 10 wrong passwords per username per 10 minutes (`auth_challenge_issues`, flow `login_fail`, shared by replicas; then 429, even for the right password) plus 120 attempts per minute per direct peer. Unknown usernames count the same and are checked against a dummy argon2 hash; argon2 runs in a worker thread. `change-password` and a self-service change of email, phone or 2FA method (which needs `current_password`) share a separate per-user limit (`chpw_fail`). Newly set passwords need 10 characters (`MIN_PASSWORD_LENGTH`); existing ones keep working. Password-reset codes are also capped at 20 per user per day (`reset_day`). A successful reset clears the username's `login_fail` rows. Accounts without a password (external sign-in) get a decoy from forgot-password. Resetting your own password on the admin route needs `current_password`. `main.py reset-password` revokes the user's sessions.
 
@@ -250,7 +258,7 @@ Frontend: `static/js/requests-admin.js` is the `#view-requests-admin` page. It i
 - `require_permission(flag)` (web/api/auth.py) is the dependency for permission-gated routes. `/add`, `/add-by-tmdb` and `/add-tv-by-tmdb` need `ADD`.
 - Gate: after the quota check, a user holding `AUTO_APPROVE` is added exactly as before. Anyone else gets a `pending` `requests` row whose `payload_json` holds the add parameters; Radarr/Sonarr are not written (the by-TMDb routes still do a read-only lookup for the title). The `[MEDIA_REQUEST]` log event is still written and the response is `{"success": true, "status": "pending", ...}`.
 - `web/api/requests.py` (`/api/v1/requests`): `GET` (filter by `status`), `POST /{id}/approve`, `POST /{id}/decline`, all `MANAGE_REQUESTS`. Approve atomically claims the row (`pending` -> `approving`, committed at once so no SQLite write lock is held), then calls Radarr/Sonarr with no write transaction open, then sets `approved` and `arr_id`; on failure it returns the row to `pending` (502). A second decision on a claimed row gets 409; an `approving` claim older than 10 minutes can be re-claimed. Approval re-checks that the requester is still active with `ADD`, and never moves `requested_at` (the quota window). At queue time the title/year are re-derived from the server-side lookup by id and the root folder / quality profile are validated against what Radarr/Sonarr offer; `GET /requests` shows them under `details`. The requester is emailed through the Email integration unless they opted out.
-- Quotas: `request_policy` settings (`IntegrationConfig` row, JSON in `extra_json`): `quota_movie_limit`, `quota_tv_limit`, `quota_days` (0 = unlimited / all time) and `default_permissions` for new users. A user's requests of that type that are not declined within the window are counted; reaching the limit returns 429. `users.quota_movie/quota_tv` override per user (0 = unlimited). Admins and `MANAGE_REQUESTS` holders are exempt.
+- Quotas: `request_policy` settings (`IntegrationConfig` row, JSON in `extra_json`): `quota_movie_limit`, `quota_tv_limit`, `quota_days` (0 = unlimited / all time) and `default_permissions` for new users. A user's requests of that type that are not declined within the window are counted; reaching the limit returns 429. `users.quota_movie/quota_tv` override per user (0 = unlimited). Admins and `MANAGE_REQUESTS` holders are exempt. Auto-approved adds commit their `requests` row before calling Radarr/Sonarr (`_reserved_add`), so concurrent adds count against each other; a failed add releases it. `/add` takes the title and media data from the server-side lookup by id, never from the client.
 - Editing (`/api/v1/admin/users/{id}/permissions`, `/request-policy`): admin, or `MANAGE_USERS` on non-admin targets; never your own account; non-admins may only grant or revoke bits they hold and never `ADMIN` or `MANAGE_USERS`; granting `ADMIN` also sets `role = 'admin'`.
 - Migration: the ALTER mechanism in `database.py` adds the columns; existing users get `ADD|AUTO_APPROVE` (the DEFAULT 3 of the new column), admins are set to all bits on each startup (idempotent).
 
@@ -408,7 +416,7 @@ flowchart TD
   `/api/v1/watcher/heartbeat` into the web app's database. Liveness goes over HTTP so it
   works even when the watcher uses a different `DB_PATH` than the web app; to share one
   SQLite file, install with `MM_DB_PATH` set to the web app's `DB_PATH`. Default URL is the host NodePort
-  `http://127.0.0.1:18088/...` because `media.local` does not resolve here.
+  `http://127.0.0.1:18088/...`, so the watcher needs no DNS name.
   `WATCHER_HEARTBEAT_TOKEN` has no default: the endpoint returns 503 until it is
   set on the web app, and the watcher skips the HTTP beat until it is set there.
 - "More Like This" merges `/recommendations` and `/similar` (recommendations
@@ -698,9 +706,9 @@ flowchart TD
     Run -->|requested: still 0 bytes + volume_is_healthy| Remove[Remove placeholder file, MediaItem + PlaybackStat rows]
 ```
 
-- **Why delete the file record first**: the seedbox Radarr/Sonarr list
+- **Why delete the file record first**: the remote Radarr/Sonarr list
   these titles as downloaded (`hasFile=True`, size 0 - the mover truncates
-  the seedbox copy after copying it), so a plain search grabs nothing.
+  the remote copy after copying it), so a plain search grabs nothing.
   Deleting the 0-byte record makes the title "missing" again. Radarr's
   "unmonitor deleted movies" (and Sonarr's equivalent) then unmonitors it,
   and searches skip unmonitored titles - so items are re-monitored
@@ -717,7 +725,7 @@ flowchart TD
   never downloaded. If Sonarr hasn't loaded the new series' episodes yet
   (~30 s wait), the item is `added_pending`: run Re-download again.
 - **Down vs. empty**: an empty Radarr/Sonarr library list is followed by a
-  status check, so "unreachable" (e.g. the seedbox app is down) is reported
+  status check, so "unreachable" (e.g. the remote app is down) is reported
   as such instead of being treated as "not in the library".
 - **Placeholder cleanup** happens only after Radarr/Sonarr accepted the
   request, and only if the file is still 0 bytes (or already gone) on a
@@ -852,7 +860,7 @@ stateDiagram-v2
 ### 16.5 Host worker (phase 5)
 
 `media_manager/transcode/worker.py`, run by `media-manager-transcoder.service`
-from the CI-synced checkout `~/media-manager-worker` with the system python3
+from its own checkout (default `~/media-manager-worker`) with the system python3
 (stdlib only - no DB, no app dependencies; enforced by the package purity test).
 
 | Step | Worker does | Announced first |
@@ -877,7 +885,7 @@ from the CI-synced checkout `~/media-manager-worker` with the system python3
   roots") before any rename or delete.
 - **Signals**: SIGTERM stops and requeues an encode (`worker_shutdown`, no
   attempt used); the two renames are never interrupted.
-- **Deploys**: CI rsyncs the checkout before the pod rolls; on a new
+- **Updates**: after the worker's checkout is updated, on a new
   `server_version` the worker finishes its job, exits 0, and systemd restarts it.
 - Tested end to end with real ffmpeg (libx265 in CI) and on the RTX 5060 Ti
   with NVENC.
@@ -933,9 +941,8 @@ from the CI-synced checkout `~/media-manager-worker` with the system python3
   background task on the first `/complete`) asks Plex for a partial refresh
   of the file's folder and tells Jellyfin/Emby `Library/Media/Updated`
   (old path Deleted + new path Created, or Modified for an in-place .mkv).
-- **Not Radarr/Sonarr**: they run on the seedbox and only see the seedbox
-  copy (`/home/<user>/...`), never this library, so there is nothing
-  for them to rescan.
+- **Not Radarr/Sonarr**: they are not notified; only media servers are
+  refreshed.
 
 ### 16.7 Notifications, kept originals, live dashboard (phase 7)
 
@@ -955,8 +962,8 @@ from the CI-synced checkout `~/media-manager-worker` with the system python3
 - **Kept originals** (`.mm-orig`) are deleted by `purge_expired_backups` once
   `retain_originals_days` (per media type) has passed since the job finished -
   only on a healthy volume; the job records `backup_purged_at`. Backups are
-  hidden (`.Movie (2000).mkv.mm-orig`) because the host's scheduled
-  `filebot -rename -r` over the library treats a visible `Movie.mkv.mm-orig` as
+  hidden (`.Movie (2000).mkv.mm-orig`) because a
+  `filebot -rename -r` run over the library treats a visible `Movie.mkv.mm-orig` as
   a sidecar and renames it to `Movie.mm-orig`; `fsops.find_backup` also looks
   for that renamed form (older jobs), and a backup found under neither name is
   logged and counted as `missing` rather than silently marked purged. The page shows
@@ -988,7 +995,7 @@ SQLite stays single-replica (the Helm chart refuses `replicaCount` > 1 unless `e
 
 - **Leader lock** (`web/services/leader.py`). Each background loop (`metadata_sync`, `playback_sync`, `housekeeping`, `request_notify`, `log_retention`) runs its tick as `async with leadership("name") as is_leader:` and does the work only when `is_leader`. The lock is a session-level `pg_try_advisory_lock` on a dedicated connection (a `NullPool` engine, outside the request pool) with a key derived from the name. It is held across ticks while the leader's connection is alive and dropped by Postgres if the process or connection dies; every tick the leader pings its connection and a non-leader retries the lock, so leadership fails over. A non-leader of a long-interval loop retries every 5 minutes instead of waiting a full interval. A failed lock check means "not leader" for that tick. On SQLite every caller is the leader. The lock connection sets server-side `tcp_keepalives_*` (30 s idle, 10 s interval, 3 probes), so Postgres drops a silently vanished client's session, and its lock, in about a minute. Long job bodies call `still_leader(name)` between batches (`run_metadata_sync` does, when started by its scheduler) and stop if the lock was lost. `POSTGRES_URI` must be direct or session-mode pooling: transaction-mode PgBouncer would run the lock and unlock on different backends and is unsupported. The admin-triggered probe backfill takes `probe_backfill` for its duration only. Feature-flag checks (`features.py`) still run per tick, inside the leader branch.
 - **Schema init** (`database._apply_schema`) holds `pg_advisory_xact_lock` for the create/ALTER step and again for the backfills, uses `ADD COLUMN IF NOT EXISTS` on Postgres, and on SQLite checks for the column first and tolerates a `duplicate column` race. The backfills (admin permissions, requests from logs) are idempotent. Covered by `tests/test_database_postgres_integration.py` (four processes initialising one database).
-- **Shared state moved to the database**: 2FA and password-reset codes plus their issuance limit (`auth_challenges`, section 5).
+- **Shared state moved to the database**: 2FA and password-reset codes plus their issuance limit (`auth_challenges`, section 6).
 - **Per-process state that is safe per pod** (audit of module-level mutable state in `media_manager/web` and `logger.py`):
   - `IN_MEMORY_*` TMDb, artwork, thumbnail, cast, watch-provider, trending, upcoming, Radarr/Sonarr library and request-user-mapping caches: pure performance or display caches with a TTL. Adding a title goes through Radarr/Sonarr, which reject duplicates, so a stale "in library" badge cannot cause a wrong write.
   - `inventory.DUPLICATES_CACHE_*`, `cleanup._suggestions_cache_*`, `transcode._dry_run_cache`: display caches. Deleting re-reads the rows from the database and the volume-health check, never the cache. Another replica may show a deleted title until its TTL ends or a refresh is forced. The watcher already clears its own process only, so this staleness predates replicas.

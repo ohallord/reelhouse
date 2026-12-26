@@ -548,6 +548,7 @@ class TestAddMediaToArr(_BaseIntegrationsTest):
         app.dependency_overrides[get_async_db] = fake_db
         with patch("media_manager.web.api.integrations.RadarrClient") as MockClient:
             instance = MockClient.return_value
+            instance.lookup_movie_by_tmdb_id = AsyncMock(return_value={"title": "Looked Up", "tmdbId": 42})
             instance.get_profiles = AsyncMock(return_value=[{"id": 3}])
             instance.get_root_folders = AsyncMock(return_value=[{"path": "/movies"}])
             instance.add_movie = AsyncMock(return_value={"success": True})
@@ -565,6 +566,7 @@ class TestAddMediaToArr(_BaseIntegrationsTest):
         app.dependency_overrides[get_async_db] = fake_db
         with patch("media_manager.web.api.integrations.RadarrClient") as MockClient:
             instance = MockClient.return_value
+            instance.lookup_movie_by_tmdb_id = AsyncMock(return_value={"title": "Looked Up", "tmdbId": 42})
             instance.get_profiles = AsyncMock(return_value=[{"id": 3}])
             instance.get_root_folders = AsyncMock(return_value=[{"path": "/movies"}])
             instance.add_movie = AsyncMock(return_value={"success": False, "error": "already been added"})
@@ -583,6 +585,7 @@ class TestAddMediaToArr(_BaseIntegrationsTest):
         app.dependency_overrides[get_async_db] = fake_db
         with patch("media_manager.web.api.integrations.RadarrClient") as MockClient:
             instance = MockClient.return_value
+            instance.lookup_movie_by_tmdb_id = AsyncMock(return_value={"title": "Looked Up", "tmdbId": 42})
             instance.get_profiles = AsyncMock(return_value=[])
             response = self.client.post("/api/v1/integrations/add", json={
                 "type": "movie",
@@ -596,6 +599,7 @@ class TestAddMediaToArr(_BaseIntegrationsTest):
         app.dependency_overrides[get_async_db] = fake_db
         with patch("media_manager.web.api.integrations.SonarrClient") as MockClient:
             instance = MockClient.return_value
+            instance.lookup_series_by_tvdb_id = AsyncMock(return_value={"title": "Looked Up", "tvdbId": 7})
             instance.get_profiles = AsyncMock(return_value=[{"id": 1}])
             instance.get_root_folders = AsyncMock(return_value=[{"path": "/tv"}])
             instance.add_series = AsyncMock(return_value={"success": True})
@@ -615,6 +619,7 @@ class TestAddMediaToArr(_BaseIntegrationsTest):
         app.dependency_overrides[get_async_db] = fake_db
         with patch("media_manager.web.api.integrations.SonarrClient") as MockClient:
             instance = MockClient.return_value
+            instance.lookup_series_by_tvdb_id = AsyncMock(return_value={"title": "Looked Up", "tvdbId": 7})
             instance.get_profiles = AsyncMock(return_value=[{"id": 1}])
             instance.get_root_folders = AsyncMock(return_value=[{"path": "/tv"}])
             instance.get_language_profiles = AsyncMock(return_value=[{"id": 9, "name": "English"}])
@@ -636,6 +641,7 @@ class TestAddMediaToArr(_BaseIntegrationsTest):
         app.dependency_overrides[get_async_db] = fake_db
         with patch("media_manager.web.api.integrations.SonarrClient") as MockClient:
             instance = MockClient.return_value
+            instance.lookup_series_by_tvdb_id = AsyncMock(return_value={"title": "Looked Up", "tvdbId": 7})
             instance.get_profiles = AsyncMock(return_value=[{"id": 1}])
             instance.get_root_folders = AsyncMock(return_value=[{"path": "/tv"}])
             instance.get_language_profiles = AsyncMock(return_value=[])
@@ -655,6 +661,7 @@ class TestAddMediaToArr(_BaseIntegrationsTest):
         app.dependency_overrides[get_async_db] = fake_db
         with patch("media_manager.web.api.integrations.SonarrClient") as MockClient:
             instance = MockClient.return_value
+            instance.lookup_series_by_tvdb_id = AsyncMock(return_value={"title": "Looked Up", "tvdbId": 7})
             instance.get_profiles = AsyncMock(return_value=[{"id": 1}])
             instance.get_root_folders = AsyncMock(return_value=[{"path": "/tv"}])
             instance.add_series = AsyncMock(return_value={"success": False, "error": "already been added"})

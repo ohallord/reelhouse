@@ -379,9 +379,14 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    // One request at a time: a second login would email a second code that the page does not hold.
+    let signingIn = false;
+
     async function submitSecondStep() {
+        if (signingIn) return;
         const code = (codeInput.value || '').trim();
         if (!code) { showCodeError('Enter the code.'); return; }
+        signingIn = true;
         try {
             const res = await fetch('/api/v1/auth/verify-2fa', {
                 method: 'POST',
@@ -396,6 +401,8 @@ document.addEventListener('DOMContentLoaded', () => {
         } catch (err) {
             showCodeError(err.message);
             if (pendingMethod !== 'recovery') { codeInput.value = ''; codeInput.focus(); }
+        } finally {
+            signingIn = false;
         }
     }
 
@@ -421,6 +428,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (loginForm) {
         loginForm.addEventListener('submit', async (e) => {
             e.preventDefault();
+            if (signingIn) return;
+            signingIn = true;
             const username = document.getElementById('login-username').value;
             const password = document.getElementById('login-password').value;
 
@@ -442,6 +451,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             } catch (err) {
                 showToast(err.message);
+            } finally {
+                signingIn = false;
             }
         });
     }

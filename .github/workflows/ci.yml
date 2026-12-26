@@ -43,6 +43,10 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: pip install -r requirements.txt pip-licenses cyclonedx-bom
+      - name: Known vulnerabilities with a fix
+        run: |
+          pip list --format=freeze > "$RUNNER_TEMP/freeze.txt"
+          python3 scripts/security_audit.py --python "$RUNNER_TEMP/freeze.txt"
       - name: License check (permissive and weak-copyleft only)
         run: >-
           pip-licenses --partial-match

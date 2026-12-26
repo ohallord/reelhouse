@@ -8,15 +8,18 @@ import asyncio
 import httpx
 import logging
 from datetime import datetime
+from functools import lru_cache
 from typing import Optional, List, Dict, Any, Tuple
 from urllib.parse import quote, unquote, urlparse
+from cryptography.fernet import InvalidToken
 from PIL import Image
 from fastapi import Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from media_manager.database import get_async_db
-from media_manager.web.api.auth import get_current_active_user
+from media_manager import secrets_at_rest
+from media_manager.web.api.auth import admin_totp_blocked, get_current_active_user
 from media_manager.models import User, IntegrationConfig, MediaItem, ArtworkCache, MetadataCache, MovieCastCache
 
 from media_manager.web.api import integrations as _core
@@ -98,6 +101,32 @@ def _resize_and_cache_thumbnail(image_bytes: bytes, w: int, h: int, cache_path: 
         pass
 
     return thumb_bytes
+
+
+_ART_URL = "/api/v1/integrations/serve-local-art"
+_ART_PREFIX = "art:"  # so no other value sealed with the same key passes as an image reference
+
+
+@lru_cache(maxsize=4096)  # Fernet is randomised: reuse the reference so browser caches still hit
+def _seal_art_path(path: str) -> str:
+    return secrets_at_rest._fernet().encrypt((_ART_PREFIX + path).encode()).decode()
+
+
+def _open_art_ref(ref: str) -> Optional[str]:
+    try:
+        value = secrets_at_rest._fernet().decrypt(ref.encode()).decode()
+    except (InvalidToken, ValueError):
+        return None
+    return value[len(_ART_PREFIX):] if value.startswith(_ART_PREFIX) else None
+
+
+async def _hide_local_paths(db, user, artwork: Dict[str, Any]) -> Dict[str, Any]:
+    """Host paths are admin only: give everyone else an opaque reference (a copy, not the cache)."""
+    local = {k: v for k, v in artwork.items() if isinstance(v, str) and v.startswith(f"{_ART_URL}?path=")}
+    if not local or (getattr(user, "role", None) == "admin" and not await admin_totp_blocked(db, user)):
+        return artwork
+    return {**artwork, **{k: f"{_ART_URL}?ref={_seal_art_path(unquote(v.split('path=', 1)[1]))}"
+                          for k, v in local.items()}}
 
 
 ALLOWED_IMGPROXY_HOSTS = frozenset({
@@ -192,8 +221,10 @@ async def image_proxy_cache(
             raise HTTPException(status_code=400, detail="Image host is not allowed")
     else:
         target_file = url
-        if url.startswith("/api/v1/integrations/serve-local-art?path="):
+        if url.startswith(f"{_ART_URL}?path="):
             target_file = unquote(url.split("path=", 1)[1])
+        elif url.startswith(f"{_ART_URL}?ref="):
+            target_file = _open_art_ref(url.split("ref=", 1)[1])
         local_image = _core._resolved_allowed_image_path(target_file)
         # Checked on the resolved path, so a "poster.png" link to another file is refused.
         if (not local_image or not local_image.lower().endswith(IMAGE_EXTENSIONS)
@@ -257,10 +288,12 @@ async def image_proxy_cache(
 
 @router.get("/serve-local-art")
 @router.head("/serve-local-art")
-async def serve_local_art(path: str = Query(...)):
+async def serve_local_art(path: Optional[str] = None, ref: Optional[str] = None):
     """
     Serves a local image file safely from the filesystem with browser Cache-Control headers.
     """
+    if ref:
+        path = _open_art_ref(ref)
     if not path:
         raise HTTPException(status_code=404, detail="Image file not found")
 
@@ -333,10 +366,11 @@ def _build_title_candidates(title: str, path: Optional[str] = None) -> Tuple[Lis
 async def get_media_artwork(
     title: str = Query(..., min_length=1),
     type: str = Query("movie", description="'movie' or 'tv'"),
-    tmdb_id: Optional[int] = Query(None),
-    tvdb_id: Optional[int] = Query(None),
-    path: Optional[str] = Query(None),
-    db: AsyncSession = Depends(get_async_db)
+    tmdb_id: Optional[int] = None,
+    tvdb_id: Optional[int] = None,
+    path: Optional[str] = None,
+    db: AsyncSession = Depends(get_async_db),
+    user: User = Depends(get_current_active_user)
 ):
     """
     Fetches rich movie/TV artwork (posters, backdrops, clearlogos, banners) with strict cache-first pipeline:
@@ -354,7 +388,7 @@ async def get_media_artwork(
         return {
             "title": clean_title,
             "type": media_type,
-            "artwork": _core.IN_MEMORY_ARTWORK_CACHE[cache_key],
+            "artwork": await _hide_local_paths(db, user, _core.IN_MEMORY_ARTWORK_CACHE[cache_key]),
             "cached": True,
             "cache_tier": "memory"
         }
@@ -375,7 +409,7 @@ async def get_media_artwork(
         return {
             "title": clean_title,
             "type": media_type,
-            "artwork": artwork_dict,
+            "artwork": await _hide_local_paths(db, user, artwork_dict),
             "cached": True,
             "cache_tier": "database"
         }
@@ -419,7 +453,7 @@ async def get_media_artwork(
             return {
                 "title": clean_title,
                 "type": media_type,
-                "artwork": local_dict,
+                "artwork": await _hide_local_paths(db, user, local_dict),
                 "cached": True,
                 "cache_tier": "local_disk"
             }
@@ -502,26 +536,27 @@ async def get_media_artwork(
                             artwork["background"] = img["remoteUrl"]
                     artwork["source"] = artwork["source"] or "sonarr"
 
-    # Populate In-Memory Cache
-    _core.IN_MEMORY_ARTWORK_CACHE[cache_key] = artwork
+    # A caller-supplied id may not belong to this title, so never cache it under the title.
+    if tmdb_id is None and tvdb_id is None:
+        _core.IN_MEMORY_ARTWORK_CACHE[cache_key] = artwork
 
-    # Persist in ArtworkCache database table
-    try:
-        new_cache_entry = ArtworkCache(
-            cache_key=cache_key,
-            title=clean_title,
-            media_type=media_type,
-            poster_url=artwork["poster"],
-            background_url=artwork["background"],
-            logo_url=artwork["logo"],
-            banner_url=artwork["banner"],
-            source=artwork["source"]
-        )
-        db.add(new_cache_entry)
-        await db.commit()
-    except Exception as e:
-        _core.logger.warning(f"Failed to persist artwork cache entry for '{cache_key}': {e}")
-        await db.rollback()
+        # Persist in ArtworkCache database table
+        try:
+            new_cache_entry = ArtworkCache(
+                cache_key=cache_key,
+                title=clean_title,
+                media_type=media_type,
+                poster_url=artwork["poster"],
+                background_url=artwork["background"],
+                logo_url=artwork["logo"],
+                banner_url=artwork["banner"],
+                source=artwork["source"]
+            )
+            db.add(new_cache_entry)
+            await db.commit()
+        except Exception as e:
+            _core.logger.warning(f"Failed to persist artwork cache entry for '{cache_key}': {e}")
+            await db.rollback()
 
     return {
         "title": clean_title,
@@ -530,6 +565,11 @@ async def get_media_artwork(
         "cached": False,
         "cache_tier": "api"
     }
+
+def _same_title(first: str, second: str) -> bool:
+    """Equal apart from case, spacing and punctuation."""
+    return re.sub(r"\W+", "", first.casefold()) == re.sub(r"\W+", "", second.casefold())
+
 
 @router.get("/metadata")
 async def get_media_metadata(
@@ -545,7 +585,9 @@ async def get_media_metadata(
     db: AsyncSession = Depends(get_async_db),
     user: User = Depends(get_current_active_user)
 ):
-    result = await _get_media_metadata_impl(title, type, year, tmdb_id, path, db)
+    result = await _get_media_metadata_impl(
+        title, type, year, tmdb_id, path, db,
+        caller_hints=any(hint is not None for hint in (year, tmdb_id, path)))
     result = {**result, "metadata": dict(result["metadata"])}  # the original is cached
     await _core.redact_requesters(db, user, [result["metadata"]])
     return result
@@ -556,7 +598,8 @@ async def _get_media_metadata_impl(
     year: Optional[int],
     tmdb_id: Optional[int],
     path: Optional[str],
-    db: AsyncSession
+    db: AsyncSession,
+    caller_hints: bool = False
 ) -> Dict[str, Any]:
     """
     Metadata lookup pipeline adhering to:
@@ -704,9 +747,15 @@ async def _get_media_metadata_impl(
                     "source": "tmdb"
                 }
 
-    # Save to In-Memory Cache
     tid = meta_dict.get("tmdb_id")
     meta_dict["requested_by"] = tmdb_req_map.get(tid) if tid else title_req_map.get(clean_title.lower())
+
+    # A caller's id, year or path can point at another title: never cache that under this one.
+    if caller_hints and not _same_title(meta_dict["title"], clean_title):
+        return {"title": clean_title, "type": media_type, "metadata": meta_dict,
+                "cached": False, "cache_tier": "tmdb_api"}
+
+    # Save to In-Memory Cache
     _core.IN_MEMORY_METADATA_CACHE[cache_key] = meta_dict
 
     # Upsert to Database Table (overwrite previous empty entry if exists)

@@ -142,10 +142,12 @@ class TestAddIgnoresStaffOptions(_Base):
 
     def _post(self, user):
         self.login(user)
-        fake_db, _ = _make_routing_db()
+        fake_db, _ = _make_routing_db(configs_by_service={"radarr": _fake_config("radarr")})
         app.dependency_overrides[get_async_db] = fake_db
         mock = AsyncMock(return_value={"success": True})
-        with patch("media_manager.web.api.integrations_search_add._gate_request", new=AsyncMock(return_value=True)), \
+        lookup = AsyncMock(return_value={"title": "X", "tmdbId": 1})
+        with patch("media_manager.web.api.integrations.RadarrClient.lookup_movie_by_tmdb_id", new=lookup), \
+             patch("media_manager.web.api.integrations_search_add._gate_request", new=AsyncMock(return_value=True)), \
              patch("media_manager.web.api.integrations_search_add._execute_add_media", new=mock):
             res = self.client.post("/api/v1/integrations/add", json=self.BODY)
         self.assertEqual(res.status_code, 200)

@@ -1,15 +1,53 @@
 {% extends "base.html" %}
 
+{% block htmltitle %}
+  {% if page and page.is_homepage %}
+    <title>{{ page.meta.title or config.site_name }}</title>
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}
+
 {% block extrahead %}
   {% set title = (page.meta.title or page.title) if page else config.site_name %}
   {% set description = (page.meta.description if page and page.meta.description else config.site_description) %}
+  {% set image = config.site_url ~ "screenshots/library.png" %}
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="{{ config.site_name }}">
   <meta property="og:title" content="{{ title }}">
   <meta property="og:description" content="{{ description }}">
   <meta property="og:url" content="{{ page.canonical_url if page else config.site_url }}">
-  <meta property="og:image" content="{{ config.site_url }}assets/icon-192.png">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="{{ image }}">
+  <meta property="og:image:alt" content="Cinebarn library view with movie cards">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="{{ title }}">
   <meta name="twitter:description" content="{{ description }}">
+  <meta name="twitter:image" content="{{ image }}">
+  {% if page and not page.is_homepage %}
+    <link rel="alternate" type="text/markdown" href="{{ config.site_url }}{{ page.file.src_uri }}">
+  {% endif %}
+  {% if page and page.is_homepage %}
+    <link rel="alternate" type="text/plain" title="llms.txt" href="{{ config.site_url }}llms.txt">
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Cinebarn",
+        "alternateName": ["Reelhouse", "Media Manager"],
+        "description": {{ description | tojson }},
+        "url": {{ config.site_url | tojson }},
+        "image": {{ image | tojson }},
+        "applicationCategory": "MultimediaApplication",
+        "operatingSystem": "Linux, Docker, Kubernetes",
+        "license": "https://opensource.org/licenses/MIT",
+        "isAccessibleForFree": true,
+        "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+        "codeRepository": {{ config.repo_url | tojson }},
+        "sameAs": [{{ config.repo_url | tojson }}]
+      }
+    </script>
+  {% endif %}
+  {% if page and page.meta.faq_jsonld %}
+    <script type="application/ld+json">{{ page.meta.faq_jsonld | safe }}</script>
+  {% endif %}
 {% endblock %}

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Installs media-manager-transcoder.service: the host H.265 (NVENC) worker.
 #
-# It runs from a dedicated checkout (default ~/media-manager-worker, kept in
-# sync by the CI deploy job) - never from a dev checkout - using the system
+# It runs from worker_dir (default ~/media-manager-worker, a copy made once; pass
+# your clone to have `git pull` update it) using the system
 # python3 (the worker is stdlib-only). Config/secrets come from an env file
 # (mode 600) that must hold TRANSCODE_API_URL, TRANSCODE_WORKER_TOKEN and
 # TRANSCODE_SCRATCH_DIR - see docs/INSTALL.md.
@@ -32,7 +32,7 @@ done
 chmod 600 "$ENV_FILE"
 chown "$RUN_USER" "$ENV_FILE"
 
-# First install: seed the worker checkout from this repo (CI keeps it current afterwards).
+# First install: seed the worker checkout from this repo (only when missing).
 if [ ! -f "$WORKER_DIR/media_manager/transcode/worker.py" ]; then
     echo "Seeding $WORKER_DIR from $SRC_DIR..."
     mkdir -p "$WORKER_DIR"

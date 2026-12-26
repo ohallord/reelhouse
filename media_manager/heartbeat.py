@@ -64,7 +64,7 @@ def tick_http() -> None:
     urls = [u.strip() for u in raw.split(",") if u.strip()]
     body = json.dumps({"pid": os.getpid()}).encode("utf-8")
     ctx = ssl.create_default_context()
-    verify = os.getenv("WATCHER_HEARTBEAT_TLS_VERIFY", "false").strip().lower()
+    verify = os.getenv("WATCHER_HEARTBEAT_TLS_VERIFY", "true").strip().lower()
     if verify in ("0", "false", "no", "off"):
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE

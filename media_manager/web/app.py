@@ -1,6 +1,7 @@
 import os
 import logging
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -110,9 +111,35 @@ _SECURITY_HEADERS = {
 }
 
 
+_SAFE_METHODS = ("GET", "HEAD", "OPTIONS", "TRACE")
+
+
+def _without_default_port(host: str) -> str:
+    host = host.lower()
+    return host.rsplit(":", 1)[0] if host.endswith((":80", ":443")) else host
+
+
+def _is_cross_site_write(request: Request) -> bool:
+    """CSRF check. Clients that send neither header (worker, watcher, curl) are not browsers."""
+    if request.method in _SAFE_METHODS:
+        return False
+    site = request.headers.get("sec-fetch-site")
+    if site is not None:
+        return site not in ("same-origin", "none")
+    origin = request.headers.get("origin")
+    if origin is None:
+        return False
+    # Hosts only: a TLS-terminating ingress changes the scheme, not the Host header.
+    return (_without_default_port(urlsplit(origin).netloc)
+            != _without_default_port(request.headers.get("host", "")))
+
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
-    response = await call_next(request)
+    if _is_cross_site_write(request):
+        response = JSONResponse(status_code=403, content={"detail": "Cross-site request refused."})
+    else:
+        response = await call_next(request)
     response.headers.update(_SECURITY_HEADERS)
     proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
     if request.url.scheme == "https" or proto == "https":

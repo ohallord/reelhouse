@@ -164,10 +164,10 @@ class TestLostKey(Base):
         with patch.object(config, "JWT_SECRET", ROTATED):
             self.assertEqual((entry()["api_key"], entry()["key_unreadable"]), ("", True))
             res = client.put("/api/v1/integrations/config/radarr",
-                             json={"api_url": "http://svc.invalid", "api_key": "k2"})
+                             json={"api_url": "http://svc.invalid", "api_key": "rotated-radarr-key"})
             self.assertEqual(res.status_code, 200)
-            self.assertEqual((entry()["api_key"], entry()["key_unreadable"]), ("k2", False))
-        self.assertNotIn("k2", raw("radarr"))
+            self.assertEqual((entry()["api_key"], entry()["key_unreadable"]), ("rotated-radarr-key", False))
+        self.assertNotIn("rotated-radarr-key", raw("radarr"))
 
     def test_email_is_not_sent_without_its_password(self):
         add("email", "pw", api_url="smtp.invalid:587:a@b.invalid:true")

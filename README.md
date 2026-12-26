@@ -12,6 +12,8 @@
 
 Cinebarn is a self-hosted web portal that inventories a movie and TV library, ranks duplicate files by quality, moves finished downloads with a verified copy, and lets family and friends search and request titles through Radarr and Sonarr. It has a FastAPI backend, a plain JavaScript single-page app, and SQLite or Postgres for storage.
 
+AI agents and LLMs can read the docs as plain Markdown: start at [llms.txt](https://ohallord.github.io/cinebarn/llms.txt).
+
 Cinebarn (formerly Reelhouse, and before that Media Manager) keeps the same code, settings and API. Only the name, logo and look changed.
 
 Documentation: **[ohallord.github.io/cinebarn](https://ohallord.github.io/cinebarn/)**. Start with the [quick start](https://ohallord.github.io/cinebarn/getting-started/), or see how it [compares with Seerr, Tautulli and Maintainerr](https://ohallord.github.io/cinebarn/user-guide/comparison/).

@@ -14,6 +14,7 @@ from media_manager.database import get_async_db
 from media_manager.models import RecoveryCode, User
 from media_manager.web.api.auth import (
     check_code_for_user, get_current_active_user, issue_session, pad_to_floor, revoke_sessions,
+    signed_in_at,
 )
 from media_manager.web.api import auth as auth_module
 from media_manager.web.services import totp
@@ -102,7 +103,7 @@ async def totp_enable(req: CodeRequest, request: Request, response: Response,
         revoke_sessions(user)
         codes = await _store_recovery_codes(db, user, commit=False)
         await db.commit()
-        issue_session(user, request, response)
+        issue_session(user, request, response, issued_at=signed_in_at(request))
         return codes
 
     return {"recovery_codes": await _padded(_go)}

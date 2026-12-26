@@ -25,7 +25,7 @@ TV episodes are matched by series, season and episode and land in the show's `Se
 4. Give the web app and the watcher the same `WATCHER_HEARTBEAT_TOKEN`, so Admin → Logs can show whether the watcher is alive.
 5. Optional: install [FileBot](https://www.filebot.net/) and set `FILEBOT_SCRIPTS_PATH` if you want files renamed after the move.
 
-Follow it live with `journalctl -u media-manager-watcher -f`, or open **Admin → Logs**.
+Follow it live with `tail -f media_manager.log` in the install directory, or open **Admin → Logs**.
 
 ## If a file did not move
 

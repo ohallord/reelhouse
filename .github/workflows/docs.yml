@@ -10,12 +10,14 @@ on:
       - "docs/**"
       - "mkdocs.yml"
       - "requirements-docs.txt"
+      - "scripts/docs_hooks.py"
       - ".github/workflows/docs.yml"
   pull_request:
     paths:
       - "docs/**"
       - "mkdocs.yml"
       - "requirements-docs.txt"
+      - "scripts/docs_hooks.py"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -58,3 +60,18 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      # Tells Bing and other IndexNow engines which pages changed. The key is
+      # public by design: docs/7898f246a90103d128b394e80810aef7.txt proves who owns the site.
+      - name: Notify search engines
+        continue-on-error: true
+        env:
+          SITE: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          curl -fsS "${SITE%/}/sitemap.xml" | python3 -c '
+          import json, os, re, sys
+          site = os.environ["SITE"].rstrip("/") + "/"
+          urls = re.findall(r"<loc>(.*?)</loc>", sys.stdin.read())
+          proof = "7898f246a90103d128b394e80810aef7"
+          print(json.dumps({"host": site.split("/")[2], "key": proof,
+                            "keyLocation": site + proof + ".txt", "urlList": urls}))' |
+          curl -fsS -H "Content-Type: application/json" --data-binary @- https://api.indexnow.org/indexnow

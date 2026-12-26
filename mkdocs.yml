@@ -83,6 +83,8 @@ nav:
       - Overview: admin-guide/index.md
       - Connecting services: admin-guide/connecting-services.md
       - Verified file mover: admin-guide/file-mover.md
+      - Find duplicate movies: admin-guide/find-duplicate-movies.md
+      - Free up disk space: admin-guide/free-up-disk-space.md
       - Duplicates and cleanup: admin-guide/duplicates-and-cleanup.md
       - H.265 migration: admin-guide/h265-migration.md
       - Users and security: admin-guide/users-and-security.md

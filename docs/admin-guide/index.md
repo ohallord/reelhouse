@@ -15,6 +15,8 @@ The Admin menu opens Users, Approvals, Duplicates, Cleanup, H.265, Setup, Paths,
 | Approvals | [Approve or decline pending requests](users-and-security.md#permissions-approval-and-quotas) |
 | Playback | Read play counts for every movie and series |
 | Downloads | See the Radarr/Sonarr queue next to SABnzbd and Syncthing |
+| Duplicates, step by step | [Find and remove duplicate movies](find-duplicate-movies.md) |
+| Disk space | [Free up disk space](free-up-disk-space.md) |
 | Duplicates | [Review ranked duplicate groups](duplicates-and-cleanup.md) |
 | Cleanup | [Run the cleanup wizard](duplicates-and-cleanup.md#cleanup-wizard) |
 | H.265 | [Plan and run conversions](h265-migration.md) |

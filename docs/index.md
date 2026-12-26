@@ -1,5 +1,5 @@
 ---
-title: Cinebarn, a self-hosted media library manager
+title: "Cinebarn: self-hosted library manager for Radarr, Sonarr, Plex and Jellyfin"
 description: Self-hosted web portal for Radarr, Sonarr, Plex, Jellyfin and Emby libraries. Ranks duplicates, moves downloads with a verified copy, takes requests, and migrates to H.265 on the GPU.
 ---
 
@@ -30,6 +30,8 @@ It has a FastAPI backend, a plain JavaScript single-page app, and SQLite or Post
 | Look up an environment variable | [Configuration](configuration.md) |
 | Browse and request titles | [User guide](user-guide/index.md) |
 | Connect Radarr, Sonarr and the rest | [Admin guide](admin-guide/index.md) |
+| Remove duplicate movies | [Find duplicates](admin-guide/find-duplicate-movies.md) |
+| Reclaim disk space | [Free up disk space](admin-guide/free-up-disk-space.md) |
 | See how it differs from Seerr, Tautulli or Maintainerr | [Comparison](user-guide/comparison.md) |
 | Find an answer fast | [FAQ](faq.md) |
 
